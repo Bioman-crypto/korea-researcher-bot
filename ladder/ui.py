@@ -417,6 +417,28 @@ class QuestionModal(discord.ui.Modal):
 
 
 # ---------- 방 열기 ----------
+async def _rejoin(th, user):
+    """방이 있어도 학생이 그 방 멤버가 아니면(스레드 나가기 등) 비공개 스레드라 링크가 막힌다.
+    멤버가 아니면 보관을 풀고 다시 넣는다. 다시 넣지 못하면 False."""
+    try:
+        await th.fetch_member(user.id)
+        return True
+    except discord.NotFound:
+        pass
+    except discord.HTTPException as exc:                      # 확인 자체가 실패하면 예전처럼 링크만 준다
+        logger.warning("ladder: room %s member check failed: %s", th.id, exc)
+        return True
+    try:
+        if th.archived:
+            await th.edit(archived=False)
+        await th.add_user(user)
+        logger.info("ladder: re-added user %s to room %s", user.id, th.id)
+        return True
+    except discord.HTTPException as exc:                      # Forbidden 포함
+        logger.error("ladder: re-add user %s to room %s failed: %s", user.id, th.id, exc)
+        return False
+
+
 async def open_room(interaction):
     if interaction.guild is None:
         await ephemeral(interaction, T.NO_PERMISSION)
@@ -436,10 +458,14 @@ async def open_room(interaction):
         if th is not None:
             if interaction.channel_id == th.id:               # 내 방 안에서 다시 부르면 지금 단계 화면을 다시 보여 준다
                 await interaction.response.send_message(**resume_panel(st, name))
-            else:
-                await ephemeral(interaction, T.ROOM_EXISTS.format(mention=th.mention))
-            return
-    await interaction.response.defer(ephemeral=True, thinking=True)
+                return
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            if await _rejoin(th, interaction.user):
+                await interaction.followup.send(T.ROOM_EXISTS.format(mention=th.mention), ephemeral=True)
+                return
+            # 다시 넣지 못했으면 아래에서 새 방을 만든다 (적어 둔 기록은 그대로 옮긴다)
+    if not interaction.response.is_done():
+        await interaction.response.defer(ephemeral=True, thinking=True)
     parent = interaction.channel.parent if isinstance(interaction.channel, discord.Thread) else interaction.channel
     try:
         th = await parent.create_thread(name=_cut(T.THREAD_NAME.format(name=name), 100), type=discord.ChannelType.private_thread,
