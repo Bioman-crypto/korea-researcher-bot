@@ -20,7 +20,8 @@ def _log_search(interaction: discord.Interaction, keyword: str, univ: Optional[s
         asyncio.to_thread(
             sheets_logger.log_search_sync,
             interaction.user.id,
-            str(interaction.user),
+            # 서버 닉네임(n기/이름)으로 기록 — 사다리 기록(ladder/ui.py)과 같은 방식
+            getattr(interaction.user, "display_name", None) or str(interaction.user),
             interaction.guild.id if interaction.guild else None,
             interaction.guild.name if interaction.guild else None,
             keyword,
